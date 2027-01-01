@@ -49,6 +49,8 @@ import 'package:photos/ui/notification/toast.dart';
 import "package:photos/ui/sharing/share_components.dart";
 import "package:photos/ui/sharing/share_options_sheet.dart";
 import "package:photos/ui/tools/collage/collage_creator_page.dart";
+import "package:photos/ui/tools/collage/editor/collage_editor_route.dart";
+import "package:photos/ui/tools/collage/editor/collage_layouts.dart";
 import "package:photos/ui/viewer/actions/suggest_delete_sheet.dart";
 import "package:photos/ui/viewer/date/edit_date_sheet.dart";
 import "package:photos/ui/viewer/file/detail_page.dart";
@@ -160,8 +162,12 @@ class _FileSelectionActionsWidgetState
     final bool hasUploadedFileIDs = widget.selectedFiles.files.any(
       (file) => file.uploadedFileID != null,
     );
+    final selectedCount = widget.selectedFiles.files.length;
     final showCollageOption =
-        CollageCreatorPage.isValidCount(widget.selectedFiles.files.length) &&
+        (flagService.collageEditor
+            ? selectedCount >= collageMinPhotos &&
+                  selectedCount <= collageMaxPhotos
+            : CollageCreatorPage.isValidCount(selectedCount)) &&
         !widget.selectedFiles.files.any(
           (element) => element.fileType == FileType.video,
         );
@@ -977,10 +983,10 @@ class _FileSelectionActionsWidgetState
   }
 
   Future<void> _onCreateCollageClicked() async {
-    final bool? result = await routeToPage(
-      context,
-      CollageCreatorPage(widget.selectedFiles.files.toList()),
-    );
+    final files = widget.selectedFiles.files.toList();
+    final bool? result = flagService.collageEditor
+        ? await openCollageEditor(context, files)
+        : await routeToPage(context, CollageCreatorPage(files));
     if (result != null && result) {
       widget.selectedFiles.clearAll();
     }

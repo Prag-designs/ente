@@ -7,14 +7,23 @@ import 'package:photos/models/selected_files.dart';
 class SwipeToSelectHelper {
   final List<EnteFile> allFiles;
   final SelectedFiles selectedFiles;
+  final bool Function()? keepsOrder;
 
-  SwipeToSelectHelper({required this.allFiles, required this.selectedFiles}) {
+  SwipeToSelectHelper({
+    required this.allFiles,
+    required this.selectedFiles,
+    this.keepsOrder,
+  }) {
     selectedFiles.addListener(_onSelectionChanged);
   }
 
   int? _fromIndex;
   int? _lastToIndex;
   bool? _selecting;
+  bool _keepsOrder = false;
+  bool _isToggling = false;
+  bool _hasToggled = false;
+  List<EnteFile> _orderBefore = const [];
 
   // isActive can be stale; use GallerySwipeHelper's notifier to track the
   // pointer gesture.
@@ -27,6 +36,8 @@ class SwipeToSelectHelper {
     _fromIndex = index;
     _lastToIndex = index;
     _selecting = forceSelecting ?? !selectedFiles.isFileSelected(file);
+    _keepsOrder = keepsOrder?.call() ?? false;
+    _orderBefore = _selecting! ? const [] : selectedFiles.files.toList();
 
     if (_selecting == true) {
       selectedFiles.selectAll({file});
@@ -43,14 +54,19 @@ class SwipeToSelectHelper {
     final toIndex = allFiles.indexOf(file);
     if (toIndex == -1 || toIndex == _lastToIndex) return;
 
+    _isToggling = _keepsOrder;
+    _hasToggled = false;
     _toggleSelectionToIndex(toIndex);
+    _isToggling = false;
     _lastToIndex = toIndex;
+    if (_hasToggled) _onSelectionChanged();
   }
 
   void endSelection() {
     _fromIndex = null;
     _lastToIndex = null;
     _selecting = null;
+    _orderBefore = const [];
   }
 
   // Reversing the drag undoes changes outside the new start-to-pointer range.
@@ -81,10 +97,7 @@ class SwipeToSelectHelper {
             min(fromIndex, lastToIndex),
             reverse: true,
           );
-          if (itemsToAdd.isNotEmpty) {
-            selectedFiles.selectAll(itemsToAdd);
-            HapticFeedback.selectionClick();
-          }
+          if (!_keepsOrder) _add(itemsToAdd);
           if (fromIndex < lastToIndex) {
             final itemsToRemove = getRange(fromIndex + 1, lastToIndex + 1);
             if (itemsToRemove.isNotEmpty) {
@@ -92,6 +105,7 @@ class SwipeToSelectHelper {
               HapticFeedback.selectionClick();
             }
           }
+          if (_keepsOrder) _add(itemsToAdd);
         } else if (lastToIndex < toIndex) {
           final itemsToRemove = getRange(lastToIndex, toIndex);
           if (itemsToRemove.isNotEmpty) {
@@ -102,10 +116,7 @@ class SwipeToSelectHelper {
       } else if (fromIndex < toIndex) {
         if (lastToIndex < toIndex) {
           final itemsToAdd = getRange(max(fromIndex, lastToIndex), toIndex + 1);
-          if (itemsToAdd.isNotEmpty) {
-            selectedFiles.selectAll(itemsToAdd);
-            HapticFeedback.selectionClick();
-          }
+          if (!_keepsOrder) _add(itemsToAdd);
           if (lastToIndex < fromIndex) {
             final itemsToRemove = getRange(lastToIndex, fromIndex);
             if (itemsToRemove.isNotEmpty) {
@@ -113,6 +124,7 @@ class SwipeToSelectHelper {
               HapticFeedback.selectionClick();
             }
           }
+          if (_keepsOrder) _add(itemsToAdd);
         } else if (toIndex < lastToIndex) {
           final itemsToRemove = getRange(toIndex + 1, lastToIndex + 1);
           if (itemsToRemove.isNotEmpty) {
@@ -132,14 +144,14 @@ class SwipeToSelectHelper {
           if (fromIndex < lastToIndex) {
             final itemsToAdd = getRange(fromIndex + 1, lastToIndex + 1);
             if (itemsToAdd.isNotEmpty) {
-              selectedFiles.selectAll(itemsToAdd);
+              _bringBack(itemsToAdd);
               HapticFeedback.selectionClick();
             }
           }
         } else if (lastToIndex < toIndex) {
           final itemsToAdd = getRange(lastToIndex, toIndex);
           if (itemsToAdd.isNotEmpty) {
-            selectedFiles.selectAll(itemsToAdd);
+            _bringBack(itemsToAdd);
             HapticFeedback.selectionClick();
           }
         }
@@ -156,14 +168,14 @@ class SwipeToSelectHelper {
           if (lastToIndex < fromIndex) {
             final itemsToAdd = getRange(lastToIndex, fromIndex);
             if (itemsToAdd.isNotEmpty) {
-              selectedFiles.selectAll(itemsToAdd);
+              _bringBack(itemsToAdd);
               HapticFeedback.selectionClick();
             }
           }
         } else if (toIndex < lastToIndex) {
           final itemsToAdd = getRange(toIndex + 1, lastToIndex + 1);
           if (itemsToAdd.isNotEmpty) {
-            selectedFiles.selectAll(itemsToAdd);
+            _bringBack(itemsToAdd);
             HapticFeedback.selectionClick();
           }
         }
@@ -171,11 +183,38 @@ class SwipeToSelectHelper {
     }
   }
 
+  void _add(Set<EnteFile> items) {
+    if (items.isEmpty) return;
+    selectedFiles.selectAll(items);
+    HapticFeedback.selectionClick();
+  }
+
+  void _bringBack(Set<EnteFile> items) {
+    if (!_keepsOrder) {
+      selectedFiles.selectAll(items);
+      return;
+    }
+    if (selectedFiles.dedupeByUploadID) {
+      final back = SelectedFiles(dedupeByUploadID: true)..files.addAll(items);
+      items = {..._orderBefore.where(back.isFileSelected), ...items};
+    }
+    selectedFiles.selectAll(items);
+    final left = selectedFiles.files.toSet();
+    final ordered = [..._orderBefore.where(left.remove), ...left];
+    selectedFiles.files
+      ..clear()
+      ..addAll(ordered);
+  }
+
   void reset() {
     endSelection();
   }
 
   void _onSelectionChanged() {
+    if (_isToggling) {
+      _hasToggled = true;
+      return;
+    }
     if (selectedFiles.files.isEmpty && isActive) {
       reset();
     }

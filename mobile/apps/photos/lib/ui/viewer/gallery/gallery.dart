@@ -23,7 +23,7 @@ import 'package:photos/models/file_load_result.dart';
 import "package:photos/models/gallery/gallery_groups.dart";
 import "package:photos/models/gallery_type.dart";
 import 'package:photos/models/selected_files.dart';
-import "package:photos/service_locator.dart" show localSettings;
+import "package:photos/service_locator.dart" show flagService, localSettings;
 import "package:photos/settings/local_settings.dart" show GalleryLayoutType;
 import "package:photos/ui/viewer/gallery/component/gallery_file_widget.dart";
 import "package:photos/ui/viewer/gallery/component/group/group_header_widget.dart";
@@ -885,6 +885,7 @@ class GalleryState extends State<Gallery> with WidgetsBindingObserver {
       _swipeHelper = SwipeToSelectHelper(
         allFiles: _allFilesWithDummies,
         selectedFiles: widget.selectedFiles!,
+        keepsOrder: () => flagService.collageEditor,
       );
     }
   }
